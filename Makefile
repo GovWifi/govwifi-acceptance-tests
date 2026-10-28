@@ -10,6 +10,12 @@ build:
 	docker compose up govwifi-frontend-raddb
 
 .PHONY: build
+rebuild:
+	docker compose down
+	docker compose build --no-cache --progress plain
+	docker compose up govwifi-frontend-raddb
+
+.PHONY: build
 test: setup build
 	docker compose run --rm govwifi-test
 
@@ -21,7 +27,7 @@ test-ci: build
 # Assumes build has been run previously. Used for local development within this environment.
 .PHONY: local-dev
 local-dev:
-	docker compose up -d local-dev govwifi-developer-helper
+	docker compose up -d local-dev govwifi-developer-helper --remove-orphans
 
 .PHONY: shell
 shell: local-dev

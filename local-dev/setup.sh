@@ -10,3 +10,4 @@ echo "RADIUS_SERVER_IP=$RADIUS_SERVER_IP"
 # use to test EAP-PEAP and EAP-TLS calls out local Radius server:
 #
 aws --endpoint-url=${ENDPOINT_URL} s3 cp ${CERT_STORE_BUCKET}/ /usr/src/app/certs/ --recursive
+

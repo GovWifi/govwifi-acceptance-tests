@@ -145,12 +145,25 @@ eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-peap-incorrect-password.conf
 # Successfull call
 eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls.conf   -s testingradiussecret
 
+eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/valid-tls.conf   -s testingradiussecret
+
 # CBA Fail Testing
 #
 eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls-reject-client-key-not-found.conf -s testingradiussecret
 
 eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls-mismatch-key.conf -s testingradiussecret
 
+eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/expired-tls.conf -s testingradiussecret
+
+eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/future-tls.conf -s testingradiussecret
+
+eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/intermediate-expired-tls.conf -s testingradiussecret
+
+```
+
+Running Radius in debug mode:
+```shell
+./radiusd -f -xx -l stdout
 ```
 
 ## Developer Helper Web App

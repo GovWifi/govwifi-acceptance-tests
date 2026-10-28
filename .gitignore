@@ -1,3 +1,4 @@
+.ideacd .fron
 .authentication-api/
 .frontend/
 .user-signup-api/
@@ -12,3 +13,4 @@ fake-s3/logs/*
 eap.conf
 *DS_Store
 .vscode
+.idea

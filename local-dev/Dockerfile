@@ -7,7 +7,7 @@ WORKDIR /usr/src/app
 COPY Gemfile ./
 
 RUN apk --no-cache add --virtual .build-deps build-base ruby-dev mysql-dev && \
-    apk --no-cache add aws-cli mysql-client curl ruby ruby-bundler jq \
+    apk --no-cache add aws-cli mysql-client curl ruby ruby-bundler jq sudo \
     freeradius freeradius-radclient wpa_supplicant && \
     bundle install && \
     apk del .build-deps
