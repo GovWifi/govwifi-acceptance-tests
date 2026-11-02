@@ -27,11 +27,23 @@ test-ci: build
 # Assumes build has been run previously. Used for local development within this environment.
 .PHONY: local-dev
 local-dev:
-	docker compose up -d local-dev govwifi-developer-helper --remove-orphans
+	docker compose up -d local-dev local-dev-valid local-dev-expired local-dev-future govwifi-developer-helper --remove-orphans
 
 .PHONY: shell
 shell: local-dev
 	docker compose exec local-dev /bin/sh -l
+
+.PHONY: shell-valid
+shell-valid: local-dev
+	docker compose exec local-dev-valid /bin/sh -l
+
+.PHONY: shell-expired
+shell-expired: local-dev
+	docker compose exec local-dev-expired /bin/sh -l
+
+.PHONY: shell-future
+shell-future: local-dev
+	docker compose exec local-dev-future /bin/sh -l
 
 .PHONY: admin-shell
 admin-shell: local-dev

@@ -338,6 +338,99 @@ services:
     volumes:
       - ./:/app
 
+  local-dev-valid:
+    build:
+      context: local-dev
+    depends_on:
+      - govwifi-logging-api
+      - govwifi-authentication-api
+      - govwifi-frontend
+      - govwifi-fake-s3
+      - govwifi-admin
+      - govwifi-usersignup
+    # Override default CMD to just sleep for shell access
+    entrypoint: '/bin/sh -c ''while true ; do sleep 10 ; echo "sleeping..." ; done'''
+    environment:
+      DB_HOSTNAME: govwifi-sessions-db
+      DB_NAME: govwifi_local
+      DB_USER: root
+      DB_PASS: testpassword
+      USER_DB_NAME: govwifi_local
+      USER_DB_PASS: testpassword
+      USER_DB_USER: root
+      USER_DB_HOSTNAME: govwifi-user-details-db
+      FRONTEND_CONTAINER: govwifi-frontend
+      RADIUS_KEY: testingradiussecret
+      AWS_DEFAULT_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: testkey
+      AWS_SECRET_ACCESS_KEY: testsecret
+      CERT_STORE_BUCKET: s3://certs-bucket
+      ENDPOINT_URL: "http://govwifi-fake-s3:4566"
+    volumes:
+      - ./:/app
+
+  local-dev-future:
+    build:
+      context: local-dev
+    depends_on:
+      - govwifi-logging-api
+      - govwifi-authentication-api
+      - govwifi-frontend
+      - govwifi-fake-s3
+      - govwifi-admin
+      - govwifi-usersignup
+    # Override default CMD to just sleep for shell access
+    entrypoint: '/bin/sh -c ''while true ; do sleep 10 ; echo "sleeping..." ; done'''
+    environment:
+      DB_HOSTNAME: govwifi-sessions-db
+      DB_NAME: govwifi_local
+      DB_USER: root
+      DB_PASS: testpassword
+      USER_DB_NAME: govwifi_local
+      USER_DB_PASS: testpassword
+      USER_DB_USER: root
+      USER_DB_HOSTNAME: govwifi-user-details-db
+      FRONTEND_CONTAINER: govwifi-frontend
+      RADIUS_KEY: testingradiussecret
+      AWS_DEFAULT_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: testkey
+      AWS_SECRET_ACCESS_KEY: testsecret
+      CERT_STORE_BUCKET: s3://certs-bucket
+      ENDPOINT_URL: "http://govwifi-fake-s3:4566"
+    volumes:
+      - ./:/app
+
+  local-dev-expired:
+    build:
+      context: local-dev
+    depends_on:
+      - govwifi-logging-api
+      - govwifi-authentication-api
+      - govwifi-frontend
+      - govwifi-fake-s3
+      - govwifi-admin
+      - govwifi-usersignup
+    # Override default CMD to just sleep for shell access
+    entrypoint: '/bin/sh -c ''while true ; do sleep 10 ; echo "sleeping..." ; done'''
+    environment:
+      DB_HOSTNAME: govwifi-sessions-db
+      DB_NAME: govwifi_local
+      DB_USER: root
+      DB_PASS: testpassword
+      USER_DB_NAME: govwifi_local
+      USER_DB_PASS: testpassword
+      USER_DB_USER: root
+      USER_DB_HOSTNAME: govwifi-user-details-db
+      FRONTEND_CONTAINER: govwifi-frontend
+      RADIUS_KEY: testingradiussecret
+      AWS_DEFAULT_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: testkey
+      AWS_SECRET_ACCESS_KEY: testsecret
+      CERT_STORE_BUCKET: s3://certs-bucket
+      ENDPOINT_URL: "http://govwifi-fake-s3:4566"
+    volumes:
+      - ./:/app
+
   govwifi-developer-helper:
     build:
       context: local-dev
