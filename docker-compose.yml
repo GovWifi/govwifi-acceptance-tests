@@ -10,6 +10,7 @@ services:
       - ./init_sessions_db:/docker-entrypoint-initdb.d
     healthcheck:
       test: "mysql --user=root --password=testpassword -e 'SELECT 1'"
+      retries: 10
 
   govwifi-user-details-db:
     # This DB is shared by the authentication-api and user-signup-api. The
@@ -26,6 +27,7 @@ services:
       - ./init_user_details_db:/docker-entrypoint-initdb.d
     healthcheck:
       test: "mysql --user=root --password=testpassword -e 'SELECT 1'"
+      retries: 10
 
   govwifi-fake-s3:
     # See https://blog.localstack.cloud/2026-upcoming-pricing-changes/ if you
@@ -252,6 +254,7 @@ services:
     #   - ./init_user_details_db:/docker-entrypoint-initdb.d
     healthcheck:
       test: "mysql --user=root --password=testpassword -e 'SELECT 1'"
+      retries: 10
 
   govwifi-admin:
     ports:
