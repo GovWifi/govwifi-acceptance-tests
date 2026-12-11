@@ -1,167 +1,210 @@
-# Local environment setup for development and testing
+# GovWifi Acceptance Tests
 
-**Note**
+## What this is
 
-A laptop with 16GB of memory is needed to run the development environment
-successfully. The environment will not run on a laptop with 8GB of memory.
+This repository is an **end-to-end acceptance test harness** for GovWifi — the
+government WiFi authentication platform. It stands up the entire GovWifi stack in a
+local Docker environment and runs the acceptance tests that exercise the full user
+journey:
 
-The VPN needs to be turned off when docker compose builds the images. The
-`make test` will trigger a build. The VPN prevents the Ruby gems from being
-downloaded, resulting in failure.
+```
+SMS / Email signup  →  authentication API  →  FreeRADIUS device authentication  →  session logging
+```
 
-## Test structure
+Each of the five GovWifi services is a separate repository, cloned in here as a
+submodule. This repo orchestrates them: it clones the submodules, builds the Docker
+images, starts the stack, and runs the tests.
 
-Each Ruby application has its own set of unit tests which get run whenever a
-change is made to its project.
+## The applications under test
 
-The end to end tests aren't yet run automatically by the individual apps.
-They are run whenever a change is made to this, govwifi-build, repository is made.
-To run the acceptance tests manually follow the instructions below:
+### GovWifi User Signup API — `.user-signup-api` (Rails)
+Handles incoming sign-up texts and emails. It generates a unique username/password,
+stores it, and sends it to the user.
+- **Routes**: `GET /healthcheck`; `POST /user-signup/email-notification` (email signup);
+  `POST /user-signup/sms-notification/notify` (SMS signup).
+- **Journeys**: SMS signup, SMS help routes, Email signup, Sponsor signup.
+- **DBs**: writes `userdetails` into `govwifi-user-details-db`; uses `govwifi-sessions-db`.
+- This is where the test user is created — the authentication and RADIUS specs rely on
+  it.
+
+### GovWifi Authentication API — `.authentication-api` (Sinatra + Sequel)
+When a device connection request is made, FreeRADIUS calls this API to check the
+username against user details. It returns the cleartext password (or a `404` to deny),
+which determines whether the connection is allowed.
+- **Route**: `GET /authorize/user/:user_name` → looks up `userdetails`, returns
+  `control:Cleartext-Password: <password>`.
+- **DB**: `govwifi-user-details-db` (shared with user-signup-api).
+
+### GovWifi Logging API — `.logging-api` (Sinatra + Sequel + OpenSearch)
+The FreeRADIUS frontend uses this to record each authentication request. Records are
+stored in a database for reporting/debugging, and statistics are sent to a performance
+platform.
+- **Core**: `lib/logging/post_auth.rb` — handles the RADIUS post-auth events
+  (`create_user_session`, `create_cert_session`, `access_accept?`, `access_reject?`).
+- **DBs**: writes sessions to `govwifi-sessions-db`; reads `userdetails` from
+  `govwifi-user-details-db`.
+
+### GovWifi Frontend — `.frontend` (FreeRADIUS + Ruby healthcheck)
+The FreeRADIUS server that authenticates WiFi device connections, plus a small Ruby
+healthcheck service.
+- **FreeRADIUS**: `radius/radiusd.conf`, `sites-enabled/default` (EAP authenticate),
+  `policy.d/filter` (user-name must be 5–6 chars), `mods-enabled` (eap, mschap, rest).
+- **Healthcheck service** (`.frontend/healthcheck`, Sinatra/Puma): `GET /` runs
+  `eapol_test` against a generated WPA config (PEAP-MSCHAPv2), using the
+  `HEALTH_CHECK_SSID` / `HEALTH_CHECK_IDENTITY` / `HEALTH_CHECK_PASSWORD` /
+  `HEALTH_CHECK_RADIUS_KEY` env vars. This is how the EAP tests prove RADIUS works.
+- **Makefile targets**: `make test` is a no-op here (the tests live in this repo);
+  `make lint` runs `rubocop-govuk` on the healthcheck service.
+
+### GovWifi Admin — `.admin` (Rails)
+The GovWifi admin platform, where organisations create and manage their GovWifi
+installation. It is exercised here via `admin-db-setup` (initialising the admin
+database with a test organisation/location), not via the end-to-end flow.
+- **Stack**: Rails, Puma, Devise, CanCanCan, Elasticsearch, AWS SDK (S3, Route53),
+  Google Drive API, govuk-components.
+- **DB**: `admin_govwifi` (`govwifi-admin-db`); reads `userdetails`/`sessions`.
+
+## The flow under test
+
+```
+SMS / Email signup (govwifi-user-signup-api)
+        │
+        └── creates a userdetails record ───────► authentication-api
+        │
+        ▲
+        │  GET /authorize/user/:user_name
+        │
+        ▼  returns the cleartext password
+        │
+govwifi-frontend (FreeRADIUS) ──EAP (EAP-TLS / PEAP-MSCHAPv2)──► device
+        ▲
+        │ reads the password from authentication-api
+        │
+   healthcheck service ──► eapol_test ──► proves RADIUS auth works
+        │
+        ▼
+   logging-api records the session
+```
+
+## Running the acceptance tests
 
 ```console
 make test
 ```
 
-would recommend to tear down the environment after use to free up resources, to do so run
+This runs `setup` (clone the submodules), `build` (build the Docker images), then
+`docker compose run --rm govwifi-test`, which runs `bundle exec rspec`. Each spec
+truncates the `sessions` and `userdetails` tables first, so the state is clean.
+
+To tear the environment down after use:
 
 ```console
-make destroy
+make stop
 ```
 
-If you make changes to any of the checked out apps you will want to rerun the
-above command to rebuild and test your changes.
+`make test` **reuses** any already-checked-out submodules and only rebuilds the Docker
+images, so you can safely rerun it after editing an app. To force a completely fresh
+checkout of every submodule first (for example, after switching a repo to a different
+branch):
 
-## CI/CD
+```console
+make clean test
+```
 
-The GitHub action is triggered when creating a PR which calls 'make test' and the AWS CodeBuild job which runs the acceptance tests when building images for the tested apps which calls `make test-ci` to allow for custom branches to be tested, which can be set via the codebuild job.
+## Make targets
 
-## Developing within localstack
+Run `make help` for the complete list. The main targets are:
 
-When making changes to an app it is useful to keep a tight feedback loop by
-making your changes to the version in the version checked out here, running end
-to end tests, and pushing up to GitHub when all passing.
+- `make test` — full acceptance suite (setup + build + test)
+- `make test-ci` — CI / pipeline variant (build + test, for custom branches)
+- `make build` — build the Docker images
+- `make clean` — remove the submodule checkouts (for a fresh checkout)
+- `make stop` — stop and remove all containers (with volumes)
+- `make tail-logs` — follow the live container logs
+- `make shell` — open a login shell in the local-dev container
+- `make admin-shell` — open a shell in the admin container
+- `make console` — open a Rails console in the admin container
+- `make admin-db-setup` — initialise the admin database
+- `make help` — show the help message
 
-## Helpful scripts
+## Local development
 
-- `./acceptance_tests` - The Docker setup directory for the testing environment
-- `./testdatabase` - All .sql scripts inside this directory will be executed for the main database
+### Getting started
 
-## List of apps
+```console
+make test
+```
 
-### Admin
+This clones the submodules, builds the images, and runs the full suite.
 
-This is the GovWifi Admin Platform, handling the configuration of Organisations
-and locations for GovWifi.
+### Admin database setup
 
-It is pulled from the [govwifi-admin](https://github.com/GovWifi/govwifi-admin)
-repository and placed into the `.admin` folder.
+Set up a test organisation and location ready to begin. This uses
+`local-dev/admin-db-setup.sh` + `admin_database_configuration.rb` inside the admin
+container:
 
-### Frontend
-
-These is the FreeRadius configuration, pulled from
-[govwifi-frontend](https://github.com/GovWifi/govwifi-frontend) into `.frontend`.
-
-### Authentication
-
-This is the Authentication API, checking user details against the Database
-
-It is pulled from the [govwifi-authentication-api](https://github.com/GovWifi/govwifi-authentication-api) repository
-and placed into the `.authentication-api` folder.
-
-### Logging
-
-This is the Logging API, also known as PostAuth in the Radius domain
-
-It is pulled from the [govwifi-logging-api](https://github.com/GovWifi/govwifi-logging-api) repository
-and placed into the `.logging-api` folder.
-
-### User Signup
-
-This is the User Signup API, handling user registration and SMS/Email notifications.
-
-It is pulled from the [govwifi-user-signup-api](https://github.com/GovWifi/govwifi-user-signup-api) repository
-and placed into the `.user-signup-api` folder.
-
-## Local Shell
-
-### Admin site set up to recieve traffic
-
-Set up testing Organisation and Location ready to begin. This will use the `local-dev/admin_database_configuration.rb` when setting up the database.
-
-```shell
-
+```console
 make admin-db-setup
-
 ```
 
-To log into the admin running in the development environment, you need to run
-`make admin-db-setup`. Then, after the `make shell` command is run to start all
-parts of the system, you can open `http://127.0.0.1:38080` in your browser.
+After `make shell` has started the system, open `http://127.0.0.1:38080` in your
+browser. (Test admin credentials: `admin@example.com` / `tagged-amount-gotcha`.)
 
-Admin credentials
+### Radius testing with eapol_test
 
-username: `admin@example.com`
-password: `tagged-amount-gotcha`
-
-### Radius Testing with eapol_test
-
-This is a tool to aid in learning and local development. It provides a running
-shell. From which you can run tools to run epol_test or use cURL to make API calls to local running services, inside the docker network.
+`eapol_test` lets you manually exercise EAP authentication against the local RADIUS
+server — useful for learning and for debugging the EAP-TLS / PEAP flows that the
+acceptance specs cover. The eap configuration files live in `local-dev/`, and
+`local-dev/setup.sh` sets `RADIUS_SERVER_IP` (the FreeRADIUS server IP) and copies the
+certificates into the container.
 
 ```shell
-
-# From the cli
+# From the CLI
 make shell
 
-# See docker-compose.yml for credential details.
-
-# Connect see the userdetails we can use.
-#
+# Recover the test user we can use (DSLPR / SharpRegainDetailed)
 echo "select username, password, email, mobile from userdetails;" | \
  mariadb --skip-ssl --host=govwifi-user-details-db --password=testpassword -u root govwifi_local
 
-# username password email mobile
-# DSLPR SharpRegainDetailed NULL NULL
-
-# Recover the user authorisation password from the authentication API:
-#
-curl -s http://govwifi-authentication-api:8080/authorize/user/DSLPR | jq .
-{
-  "control:Cleartext-Password": "SharpRegainDetailed"
-}
-
 # Configure the environment for testing
-source ./setup.sh
+source ./local-dev/setup.sh
 
-# Perform an eapol_test against the Radius server using PEAP for ok/fail scenarios:
-#
-eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-peap-password-ok.conf -s testingradiussecret
+# EAP-PEAP: a correct password (should succeed) and an incorrect one (should fail)
+eapol_test -a $RADIUS_SERVER_IP -c local-dev/eap-peap-password-ok.conf -s testingradiussecret
+eapol_test -a $RADIUS_SERVER_IP -c local-dev/eap-peap-incorrect-password.conf -s testingradiussecret
 
-eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-peap-incorrect-password.conf -s testingradiussecret
+# EAP-TLS
+eapol_test -a $RADIUS_SERVER_IP -c local-dev/eap-tls.conf -s testingradiussecret
 
-
-# Perform an eapol_test against the Radius server using EAP-TLS:
-#
-# Successfull call
-eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls.conf   -s testingradiussecret
-
-# CBA Fail Testing
-#
-eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls-reject-client-key-not-found.conf -s testingradiussecret
-
-eapol_test -a $RADIUS_SERVER_IP -c /usr/src/app/eap-tls-mismatch-key.conf -s testingradiussecret
-
+# CBA fail testing (client key not found / key mismatch)
+eapol_test -a $RADIUS_SERVER_IP -c local-dev/eap-tls-reject-client-key-not-found.conf -s testingradiussecret
+eapol_test -a $RADIUS_SERVER_IP -c local-dev/eap-tls-mismatch-key.conf -s testingradiussecret
 ```
 
-## Developer Helper Web App
+## Developer helper web app
 
-A web interface is available to assist with local development tasks. It starts automatically when you run `make shell`.
+A web interface is available to assist with local development tasks. It starts
+automatically when you run `make shell`.
 
 - **URL**: <http://localhost:4567>
 - **Features**:
-  - **Service Status**: View health of running Docker services.
-  - **SMS Testing**: Send "GO" SMS messages to the Signup API.
-  - **Verification**: Run EAP-PEAP tests with custom credentials.
-  - **Quick Links**: Access GovWifi Admin and Notify Pit.
+  - **Service Status**: view the health of the running Docker services.
+  - **SMS Testing**: send "GO" SMS messages to the Signup API.
+  - **Verification**: run EAP-PEAP tests with custom credentials.
+  - **Quick Links**: access GovWifi Admin and Notify Pit.
 
-**Note**: You must run `source ./setup.sh` inside the `make shell` session to set up certificates before running verification tests.
+## CI/CD
+
+- The **GitHub action** runs `make test` when a PR is created.
+- The **AWS CodeBuild** job runs `make test-ci` when building images for the tested
+  apps, and can be pointed at a custom branch so that branch can be tested.
+
+## Notes
+
+- **Requirements**: a laptop with 16 GB of RAM. The environment will not run on 8 GB.
+- **VPN**: turn the VPN off when `docker compose` builds the images (`make test`
+  triggers a build). The VPN blocks the Ruby gem downloads and the build fails.
+- **Submodules**: `make test` reuses existing checkouts; `make clean test` forces a
+  fresh checkout of every submodule.
+- **Fake S3** (`govwifi-fake-s3`): a localstack mock S3 bucket used to distribute
+  certificates and allowlists, so the tests don't depend on real S3.
